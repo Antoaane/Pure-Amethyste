@@ -29,6 +29,15 @@ make lint                # ruff
 sur le réseau Tailscale de la machine, jamais sur Internet — détails dans
 [docs/deploiement.md](docs/deploiement.md).
 
+## Workflow git
+
+Une branche `vibe/<chantier>-<slug>` par chantier, créée depuis un `main` à
+jour ; une PR vers `main`, la CI (ruff + pytest) doit être verte avant
+fusion. Fusion en `--no-ff` (`merge: <chantier> — <résumé>`), tag annoté
+`chantier/<nom>`, puis suppression de la branche : jamais de commit direct
+sur `main`, jamais de force-push, jamais de secret. Convention complète :
+[docs/git.md](docs/git.md).
+
 ## Principes
 
 - **Interaction centrale** : la voix (wake word « Pure-Améthyste », STT Parakeet local, TTS Piper).
