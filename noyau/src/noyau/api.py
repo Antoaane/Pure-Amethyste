@@ -8,9 +8,10 @@ from fastapi import FastAPI, HTTPException
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 
+from . import journal
 from .config import Config, charger_config
 from .confirmations import GestionnaireConfirmations
-from .politique import MoteurPolitique, PolitiqueFactice, Requete, moteur_depuis_mode
+from .politique import MoteurPolitique, Requete, moteur_depuis_mode
 from .providers import LiteLLMProvider
 from .router import Routeur
 
@@ -40,6 +41,7 @@ def creer_app(
     providers: dict | None = None,
     chemin_config: str | Path = CHEMIN_CONFIG_DEFAUT,
 ) -> FastAPI:
+    journal.configurer()
     app = FastAPI(title="Pure-Améthyste — noyau", version="0.1.0")
     if config is None:
         config = charger_config(chemin_config)
@@ -87,12 +89,7 @@ def creer_app(
 
     @app.get("/v1/confirmations")
     async def confirmations_en_attente() -> dict:
-        return {
-            "en_attente": [
-                {"id": c.id, "type": c.type, "payload": c.payload}
-                for c in confirmations._en_attente.values()
-            ]
-        }
+        return {"en_attente": confirmations.lister()}
 
     @app.get("/v1/config/routing")
     async def lire_routage() -> dict:

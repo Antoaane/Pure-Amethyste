@@ -1,6 +1,30 @@
 """Fournisseurs mockés pour les tests unitaires."""
 
-from typing import AsyncIterator
+from collections.abc import AsyncIterator
+from types import ModuleType, SimpleNamespace
+
+
+def creer_litellm_espion(morceaux: tuple[str, ...] = ("ok",)) -> ModuleType:
+    """Faux module litellm : enregistre chaque appel `acompletion(**kwargs)`
+    et renvoie un flux de chunks OpenAI. Le champ `module.appels` liste les
+    kwargs reçus (modèle, messages, extra_body...) — provider espion C1.bis."""
+    appels: list[dict] = []
+
+    async def acompletion(**kwargs):
+        appels.append(kwargs)
+
+        async def flux():
+            for m in morceaux:
+                yield SimpleNamespace(
+                    choices=[SimpleNamespace(delta=SimpleNamespace(content=m))]
+                )
+
+        return flux()
+
+    module = ModuleType("litellm")
+    module.acompletion = acompletion
+    module.appels = appels
+    return module
 
 
 class ProviderMock:
