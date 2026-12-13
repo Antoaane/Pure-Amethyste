@@ -8,3 +8,20 @@ build/
 *.egg-info/
 .env
 .coverage
+
+# data/ : données personnelles locales — JAMAIS commitées.
+# Seule la structure vide (.gitkeep par sous-dossier) est versionnée,
+# pour que C3 (history, context, index) et C7 (notes) trouvent le layout.
+data/*
+!data/history
+!data/context
+!data/notes
+!data/index
+data/history/*
+!data/history/.gitkeep
+data/context/*
+!data/context/.gitkeep
+data/notes/*
+!data/notes/.gitkeep
+data/index/*
+!data/index/.gitkeep

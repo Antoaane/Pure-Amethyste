@@ -2,6 +2,35 @@
 
 Assistant vocal privé de type « Jarvis », auto-hébergé, sous le contrôle exclusif d'Antoine.
 
+## Démarrage rapide (~5 min, machine de dev ou NUC)
+
+Prérequis : `git`, Docker (avec compose), Python 3.11+ pour les tests.
+
+```bash
+git clone https://github.com/Antoaane/Pure-Amethyste.git
+cd Pure-Amethyste
+cp .env.example .env     # clés cloud optionnelles — vide = routage local
+make up                  # build + démarre le noyau (docker compose)
+docker compose ps        # attendre "healthy" (healthcheck /healthz)
+curl http://localhost:8000/healthz
+```
+
+Tests et lint (première fois : `cd noyau && pip install -e ".[dev]"`) :
+
+```bash
+make test                # pytest — fournisseurs mockés, aucun réseau requis
+make lint                # ruff
+```
+
+`make` est le point d'entrée unique des commandes du dépôt
+(`make up` / `make down` / `make test` / `make lint` / `make help`).
+
+⚠️ **Jusqu'à la barrière d'auth de C6** : le port 8000 n'est exposable que
+sur le réseau Tailscale de la machine, jamais sur Internet — détails dans
+[docs/deploiement.md](docs/deploiement.md).
+
+## Principes
+
 - **Interaction centrale** : la voix (wake word « Pure-Améthyste », STT Parakeet local, TTS Piper).
 - **Routage** : chaque requête est évaluée par le moteur de politique (axes Donnée D0-D3, Action A0-A3, Destination T0-T3), puis aiguillée vers le bon fournisseur d'inférence :
   - `ollama/qwen3-4b` (local, NUC) — routeur par défaut, `keep_alive` court ;
@@ -22,7 +51,9 @@ Hors MVP : Proton Mail, messageries, connecteur Home Assistant, frontend web.
 | Chantier | Contenu | Dépendances |
 |---|---|---|
 | C0 | Socle projet | — |
+| C0.bis | Rattrapage du socle (env, data/, Makefile, healthcheck, docs déploiement) | C0 |
 | C1 | Noyau de routing et fallbacks | C0, conjoint avec C2 |
+| C1.bis | Compléments du noyau (modèle à chaud, fallback filtré, contenu tiers) | C1 |
 | C2 | Moteur de politique (YAML versionné) | C0, conjoint avec C1 |
 | C3 | Mémoire (JSONL + SQLite) | C0 |
 | C4 | Pipeline vocal serveur (STT/TTS) | C0 |
@@ -38,6 +69,9 @@ politique/  Moteur de politique C2 (à venir)
 memoire/    Stockage C3 (à venir)
 vocal/      Pipeline vocal serveur C4 (à venir)
 app-android/  App vocale C6 (à venir)
+data/      Données locales persistantes (contenu ignoré par git) :
+           history, context, notes, index — chemin canonique de C3 et C7
+docs/      Architecture, déploiement, journalisation
 ```
 
 ## Stack

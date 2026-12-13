@@ -2,9 +2,9 @@
 # Aujourd'hui : le noyau (C1/C1.bis). La mémoire (C3) et le vocal (C4)
 # viendront s'ajouter comme services dans ce fichier.
 #
-# Barrière d'authentification de l'API : livrée en C6 avec le client Android
+# ⚠️ Barrière d'authentification : livrée en C6 avec le client Android
 # (token d'appairage par appareil). D'ici là, ne PAS exposer le port 8000
-# au-delà du réseau Tailscale de la machine.
+# au-delà du réseau Tailscale de la machine — voir docs/deploiement.md.
 
 services:
   noyau:
@@ -17,4 +17,17 @@ services:
     volumes:
       # config montée en lecture seule : éditer config.yaml sans rebuild
       - ./noyau/config:/app/config:ro
+      # data/ persistant : chemin canonique de C3 (history, context) et
+      # C7 (notes, index). Bind mount : les notes Markdown restent sur le
+      # système de fichiers de l'hôte (synchronisation Proton Drive).
+      # Les services futurs monteront le même dossier.
+      - ./data:/app/data
+    # Santé surveillée par compose : le noyau est "healthy" quand /healthz
+    # répond (image python:3.11-slim, pas de curl — python fait la requête).
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/healthz', timeout=3)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
     restart: unless-stopped
