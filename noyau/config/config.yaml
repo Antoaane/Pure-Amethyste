@@ -1,0 +1,45 @@
+# Configuration du noyau Pure-Améthyste (chantier C1)
+# Source unique des paramètres de routage et de fallback.
+
+routeur:
+  ollama:
+    base_url: http://localhost:11434/v1
+    model: qwen3-4b
+    keep_alive: "5m"        # court obligatoire : RAM partagée avec Home Assistant
+  tensorx:
+    base_url: null           # endpoint TensorX compatible OpenAI (BYOK)
+    model: qwen
+    api_key_env: TENSORX_API_KEY
+  mistral:
+    model: mistral-small-latest
+    api_key_env: MISTRAL_API_KEY
+
+# Matrice d'inférence : chaque classe de requête issue de la politique
+# est associée à un fournisseur. Première règle qui matche gagne.
+matrice:
+  regles:
+    - nom: sensible_prive
+      quand:
+        sensible: true
+      fournisseur: tensorx
+    - nom: lourd_non_sensible
+      quand:
+        sensible: false
+        lourd: true
+        donnee_max: D1
+      fournisseur: mistral
+    - nom: local_defaut
+      quand: {}
+      fournisseur: ollama
+  defaut: ollama            # au doute, toujours le privé/local
+
+# Chaîne de fallback : ordre paramétrable. Une confirmation est exigée
+# à chaque bascule, jamais de bascule silencieuse.
+fallback:
+  chaine: [tensorx, mistral, ollama]
+  confirmation_timeout_s: 120
+
+politique:
+  # Le moteur réel est fourni par C2 (politique.requete_vers_decision).
+  # Sans C2, une politique factice déterministe est utilisée (mode tests).
+  mode: factice
