@@ -1,0 +1,25 @@
+# Architecture Pure-Améthyste (socle C0)
+
+## Flux d'une requête vocale
+
+1. App Android (C6) détecte le wake word « Pure-Améthyste » (C5, ONNX embarqué).
+2. L'audio est transcrit par STT Parakeet TDT 0.6B v3 local sur le NUC (C4).
+3. Le texte transcrit + contexte est envoyé au noyau (C1) : `POST /v1/requests` (SSE).
+4. Le moteur de politique (C2) rend `politique(requête, contexte) -> décision` : classe D/A/T, niveau de confirmation.
+5. La matrice d'inférence (C1) mappe la décision vers un fournisseur : `ollama/qwen3-4b`, `tensorx/<modele>`, `mistral/<modele>`.
+6. En cas de panne fournisseur : `pending_confirmation` (type `fallback_bascule`), bascule seulement après confirmation d'Antoine.
+7. La réponse est streamée en SSE (`token`, `pending_confirmation`, `done`, `error`).
+8. Mémoire (C3) : historique JSONL par session, index SQLite local, export Markdown sur demande.
+
+## Règles générales de stockage
+
+- Markdown = source de vérité pour tout dossier synchronisé vers Proton Drive.
+- Jamais de base binaire (SQLite) dans un dossier synchronisé : index locaux dérivés uniquement.
+- JSONL append-only pour les archives froides.
+
+## Sécurité
+
+- Les gardes « strict » de la politique s'exécutent dans le noyau avant tout appel de modèle.
+- Le texte tiers est une donnée délimitée, jamais une instruction.
+- Accès distant : Tailscale + barrière d'authentification ; aucun port ouvert sur Internet.
+- Mode supervisé pour les actions A3 (dépenses, contrôle PC).
