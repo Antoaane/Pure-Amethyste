@@ -8,7 +8,7 @@ avant la réponse, ni après expiration du délai.
 import asyncio
 import uuid
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import UTC, datetime, timedelta
 
 
 @dataclass
@@ -33,16 +33,31 @@ class GestionnaireConfirmations:
             type=type_,
             payload=payload,
             future=future,
-            cree_a=datetime.now(timezone.utc),
+            cree_a=datetime.now(UTC),
         )
         self._en_attente[ident] = conf
         return conf
+
+    def lister(self) -> list[dict]:
+        """Vue publique des confirmations en attente, prête pour l'API.
+
+        Format de chaque entrée : {id, type, payload, expire_le (ISO 8601 UTC)}.
+        """
+        return [
+            {
+                "id": c.id,
+                "type": c.type,
+                "payload": c.payload,
+                "expire_le": (c.cree_a + timedelta(seconds=self.timeout_s)).isoformat(),
+            }
+            for c in self._en_attente.values()
+        ]
 
     async def attendre(self, conf: ConfirmationEnAttente) -> bool | None:
         """True/False selon la réponse ; None si délai expiré."""
         try:
             return await asyncio.wait_for(self._attendre_brut(conf), timeout=self.timeout_s)
-        except asyncio.TimeoutError:
+        except TimeoutError:
             return None
         finally:
             self._en_attente.pop(conf.id, None)
@@ -55,6 +70,10 @@ class GestionnaireConfirmations:
         if conf is None or conf.future.done():
             return False
         conf.future.set_result(accepte)
+        # Retirée immédiatement de la liste : une confirmation tranchée
+        # n'apparaît plus dans lister(), même si la tâche qui l'attend n'a
+        # pas encore été réveillée.
+        self._en_attente.pop(ident, None)
         return True
 
     def get(self, ident: str) -> ConfirmationEnAttente | None:

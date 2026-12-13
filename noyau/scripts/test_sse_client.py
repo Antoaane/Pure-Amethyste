@@ -51,6 +51,11 @@ def main() -> int:
                     continue
                 if event["type"] == "token":
                     print(event["text"], end="", flush=True)
+                elif event["type"] == "token_reset":
+                    # Le fournisseur précédent est tombé en cours de streaming :
+                    # les tokens partiels affichés sont à écarter.
+                    print(f"\n[token_reset] écarte le texte partiel de {event.get('depuis')} ",
+                          end="", flush=True)
                 elif event["type"] == "pending_confirmation":
                     print(f"\n[pending_confirmation {event['id']}] {json.dumps(event['payload'], ensure_ascii=False)}")
                     if args.auto_confirme:

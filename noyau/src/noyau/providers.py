@@ -7,7 +7,8 @@ paresseux pour que les tests avec fournisseurs mockés n'exigent pas litellm.
 """
 
 import os
-from typing import AsyncIterator, Protocol
+from collections.abc import AsyncIterator
+from typing import Protocol
 
 from .config import ConfigFournisseur
 
@@ -24,6 +25,16 @@ def delimite_contenu_tiers(contenu: str) -> str:
     )
 
 
+def blocs_tiers(contexte: dict) -> list[str]:
+    """Extrait le contenu tiers du contexte : `contexte["tiers"]` (str ou liste)."""
+    tiers = contexte.get("tiers") if contexte else None
+    if not tiers:
+        return []
+    if isinstance(tiers, str):
+        return [delimite_contenu_tiers(tiers)]
+    return [delimite_contenu_tiers(t) for t in tiers if t]
+
+
 class ProviderError(Exception):
     """Échec d'un fournisseur : erreur, quota, crédit indisponible."""
 
@@ -36,15 +47,19 @@ class Provider(Protocol):
 
 
 class LiteLLMProvider:
-    """Fournisseur générique compatible OpenAI via LiteLLM."""
+    """Fournisseur générique compatible OpenAI via LiteLLM.
+
+    Le modèle et le `keep_alive` sont lus dans `self.conf` À CHAQUE appel :
+    un `PUT /v1/config/routing` prend ainsi effet sur la requête suivante,
+    sans redémarrage ni reconstruction du fournisseur.
+    """
 
     def __init__(self, conf: ConfigFournisseur) -> None:
         self.nom = conf.nom
         self.conf = conf
-        self.model = conf.model
 
     def _messages(self, text: str, contexte: dict) -> list[dict]:
-        return [
+        messages: list[dict] = [
             {
                 "role": "system",
                 "content": (
@@ -52,8 +67,14 @@ class LiteLLMProvider:
                     "Réponds en français, de façon concise et factuelle."
                 ),
             },
-            {"role": "user", "content": text},
         ]
+        # Tout contenu tiers (contexte, futurs connecteurs) est injecté comme
+        # bloc délimité dans un message dédié : jamais concaténé au texte de
+        # l'utilisateur, jamais une instruction.
+        for bloc in blocs_tiers(contexte or {}):
+            messages.append({"role": "user", "content": bloc})
+        messages.append({"role": "user", "content": text})
+        return messages
 
     async def stream(self, text: str, contexte: dict) -> AsyncIterator[str]:
         import litellm  # import paresseux : non requis pour les tests mockés
@@ -66,11 +87,12 @@ class LiteLLMProvider:
                     f"{self.nom}: clé d'API absente ({self.conf.api_key_env})"
                 )
         # Préfixes LiteLLM : endpoint compatible OpenAI pour ollama/tensorx,
-        # fournisseur natif pour mistral.
+        # fournisseur natif pour mistral. self.conf.model : jamais une copie
+        # figée à la construction.
         if self.nom == "mistral":
-            model = f"mistral/{self.model}"
+            model = f"mistral/{self.conf.model}"
         else:
-            model = f"openai/{self.model}"
+            model = f"openai/{self.conf.model}"
         try:
             kwargs: dict = {
                 "model": model,

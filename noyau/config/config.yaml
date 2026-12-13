@@ -6,16 +6,21 @@ routeur:
     base_url: http://localhost:11434/v1
     model: qwen3-4b
     keep_alive: "5m"        # court obligatoire : RAM partagée avec Home Assistant
+    prive_seulement: true   # local : peut traiter les requêtes sensibles
   tensorx:
     base_url: null           # endpoint TensorX compatible OpenAI (BYOK)
     model: qwen
     api_key_env: TENSORX_API_KEY
+    prive_seulement: true    # BYOK dédié : peut traiter les requêtes sensibles
   mistral:
     model: mistral-small-latest
     api_key_env: MISTRAL_API_KEY
+    prive_seulement: false  # cloud public : JAMAIS pour une requête sensible
 
 # Matrice d'inférence : chaque classe de requête issue de la politique
 # est associée à un fournisseur. Première règle qui matche gagne.
+# Conditions disponibles dans `quand` : sensible, lourd, donnee_max (D0-D3),
+# action_max (A0-A3), destination_max (T0-T3).
 matrice:
   regles:
     - nom: sensible_prive
@@ -35,6 +40,8 @@ matrice:
 
 # Chaîne de fallback : ordre paramétrable. Une confirmation est exigée
 # à chaque bascule, jamais de bascule silencieuse.
+# La chaîne est FILTRÉE par la décision de politique : une requête
+# sensible ne voit proposer que des fournisseurs prive_seulement.
 fallback:
   chaine: [tensorx, mistral, ollama]
   confirmation_timeout_s: 120

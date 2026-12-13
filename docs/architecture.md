@@ -22,4 +22,7 @@
 - Les gardes « strict » de la politique s'exécutent dans le noyau avant tout appel de modèle.
 - Le texte tiers est une donnée délimitée, jamais une instruction.
 - Accès distant : Tailscale + barrière d'authentification ; aucun port ouvert sur Internet.
+  La barrière d'auth (token d'appairage par appareil sur l'API du noyau) est
+  livrée en C6 avec le client Android — décision explicite du chantier C1.bis.
+  Jusqu'à C6, le noyau n'écoute que sur le réseau Tailscale.
 - Mode supervisé pour les actions A3 (dépenses, contrôle PC).

@@ -4,25 +4,35 @@ Les gardes de politique s'exécutent avant tout appel de modèle. Quand un
 fournisseur échoue, le noyau émet `pending_confirmation` (type
 `fallback_bascule`) et n'appelle le fournisseur suivant qu'après
 confirmation. Jamais de bascule silencieuse.
+
+Contrainte de politique (C1.bis) : la séquence essayée pour une requête est
+filtrée par la décision — `fallback_autorise` (liste blanche, remplie par C2)
+et `sensible` (seuls les fournisseurs `prive_seulement` de la config peuvent
+la traiter). Une requête sensible ne peut donc jamais aboutir à un
+fournisseur non privé, même après confirmations successives.
 """
 
 import asyncio
-from typing import AsyncIterator
+import time
+from collections.abc import AsyncIterator
 
+from . import journal
 from .config import Config
 from .confirmations import GestionnaireConfirmations
-from .decision import Decision
-from .providers import Provider, ProviderError
+from .decision import NIVEAUX_AXES, Decision
 from .politique import MoteurPolitique, Requete
+from .providers import Provider, ProviderError
 
-NIVEAUX_D = ("D0", "D1", "D2", "D3")
+NIVEAUX_D = NIVEAUX_AXES["donnee"]
 
 
 def resoudre_fournisseur(decision: Decision, matrice: dict) -> str:
     """Mappe la décision de la politique vers un fournisseur de la matrice.
 
     Une garde strict (`fournisseur_force`) prime toujours sur la matrice :
-    elle ne peut pas être contournée par le contenu de la requête.
+    elle ne peut pas être contournée par le contenu de la requête. Elle ne
+    prime pas sur la contrainte de politique (privé/autorisé), filtrée
+    ensuite par `Routeur.sequence`.
     """
     if decision.fournisseur_force:
         return decision.fournisseur_force
@@ -35,13 +45,21 @@ def resoudre_fournisseur(decision: Decision, matrice: dict) -> str:
 
 
 def regle_matche(decision: Decision, quand: dict) -> bool:
+    """Conditions acceptées : sensible, lourd, donnee_max, action_max,
+    destination_max. `*_max` : le niveau de la décision sur l'axe doit être
+    inférieur ou égal au seuil (D0-D3 / A0-A3 / T0-T3)."""
     if "sensible" in quand and decision.sensible is not bool(quand["sensible"]):
         return False
     if "lourd" in quand and decision.lourd is not bool(quand["lourd"]):
         return False
-    if "donnee_max" in quand:
-        seuil = NIVEAUX_D.index(quand["donnee_max"])
-        if decision.donnee not in NIVEAUX_D or NIVEAUX_D.index(decision.donnee) > seuil:
+    for cle in ("donnee_max", "action_max", "destination_max"):
+        if cle not in quand:
+            continue
+        axe = cle.removesuffix("_max")
+        niveaux = NIVEAUX_AXES[axe]
+        seuil = niveaux.index(quand[cle])
+        val = getattr(decision, axe)
+        if val not in niveaux or niveaux.index(val) > seuil:
             return False
     return True
 
@@ -59,63 +77,186 @@ class Routeur:
         self.politique = politique
         self.confirmations = confirmations
 
-    def sequence(self, principal: str) -> list[str]:
-        """Fournisseur principal puis chaîne de fallback, sans doublon."""
-        suite = [p for p in self.config.chaine_fallback if p != principal]
-        return [principal] + suite
+    def _fournisseur_autorise(self, nom: str, decision: Decision) -> bool:
+        """Une requête ne peut être traitée que par un fournisseur autorisé
+        par sa décision : liste blanche `fallback_autorise` si remplie, et
+        fournisseurs privés si la requête est sensible."""
+        if decision.fallback_autorise is not None and nom not in decision.fallback_autorise:
+            return False
+        if decision.sensible:
+            conf = self.config.fournisseurs.get(nom)
+            if conf is None or not conf.prive_seulement:
+                return False
+        return True
+
+    def sequence(self, principal: str, decision: Decision | None = None) -> list[str]:
+        """Fournisseur principal puis chaîne de fallback, sans doublon.
+
+        La contrainte de politique filtre la séquence ENTIERE (principal
+        compris) : si le principal choisi par la matrice n'est pas autorisé,
+        la séquence part du premier fournisseur autorisé de la chaîne.
+        """
+        candidats = [principal] + [
+            p for p in self.config.chaine_fallback if p != principal
+        ]
+        vus: set[str] = set()
+        suite: list[str] = []
+        for nom in candidats:
+            if nom in vus:
+                continue
+            vus.add(nom)
+            if decision is not None and not self._fournisseur_autorise(nom, decision):
+                continue
+            suite.append(nom)
+        return suite
 
     async def traiter(self, requete: Requete, contexte: dict | None = None) -> AsyncIterator[dict]:
         contexte = contexte or {}
-        # Garde : la politique s'exécute avant tout appel de modèle.
-        decision = await asyncio.to_thread(
-            self.politique.requete_vers_decision, requete, contexte
-        )
-        principal = resoudre_fournisseur(decision, self.config.matrice)
-        fournisseurs = self.sequence(principal)
+        debut = time.perf_counter()
+        statut = "erreur"
+        fournisseur_final: str | None = None
+        decision: Decision | None = None
 
-        for i, nom in enumerate(fournisseurs):
-            provider = self.providers.get(nom)
-            if provider is None:
-                yield _err(f"fournisseur_inconnu:{nom}")
+        try:
+            journal.evenement(
+                "requete_recue",
+                session_id=requete.session_id,
+                device_id=requete.device_id,
+                locale=requete.locale,
+                caracteres=len(requete.text),
+            )
+            # Garde : la politique s'exécute avant tout appel de modèle.
+            decision = await asyncio.to_thread(
+                self.politique.requete_vers_decision, requete, contexte
+            )
+            journal.evenement(
+                "decision",
+                session_id=requete.session_id,
+                donnee=decision.donnee,
+                action=decision.action,
+                destination=decision.destination,
+                confirmation=decision.confirmation,
+                sensible=decision.sensible,
+                lourd=decision.lourd,
+            )
+            principal = resoudre_fournisseur(decision, self.config.matrice)
+            fournisseurs = self.sequence(principal, decision)
+            if not fournisseurs:
+                journal.evenement(
+                    "fournisseur_choisi", principal=None, sequence=[],
+                    contrainte="aucun fournisseur autorisé par la décision",
+                )
+                statut = "aucun_fournisseur_autorise"
+                yield _err("aucun_fournisseur_autorise")
                 yield {"type": "done"}
                 return
-            try:
-                async for morceau in provider.stream(requete.text, contexte):
-                    yield {"type": "token", "text": morceau}
-                yield {"type": "done", "fournisseur": nom}
-                return
-            except ProviderError as exc:
-                reste = fournisseurs[i + 1:]
-                if not reste:
-                    yield _err(f"fournisseur_indisponible:{nom}: {exc}")
+            journal.evenement(
+                "fournisseur_choisi",
+                principal=fournisseurs[0],
+                sequence=fournisseurs,
+            )
+
+            for i, nom in enumerate(fournisseurs):
+                provider = self.providers.get(nom)
+                if provider is None:
+                    fournisseur_final = nom
+                    statut = "fournisseur_inconnu"
+                    yield _err(f"fournisseur_inconnu:{nom}")
                     yield {"type": "done"}
                     return
-                suivant = reste[0]
-                conf = self.confirmations.creer(
-                    "fallback_bascule",
-                    {
-                        "depuis": nom,
-                        "vers": suivant,
-                        "raison": str(exc),
-                        "session_id": requete.session_id,
-                    },
+                tokens_emis = 0
+                try:
+                    async for morceau in provider.stream(requete.text, contexte):
+                        tokens_emis += 1
+                        yield {"type": "token", "text": morceau}
+                    fournisseur_final = nom
+                    statut = "done"
+                    yield {"type": "done", "fournisseur": nom}
+                    return
+                except ProviderError as exc:
+                    journal.evenement(
+                        "panne_fournisseur",
+                        session_id=requete.session_id,
+                        fournisseur=nom,
+                        raison=str(exc),
+                        tokens_emis=tokens_emis,
+                    )
+                    reste = fournisseurs[i + 1:]
+                    if not reste:
+                        fournisseur_final = nom
+                        statut = "fournisseur_indisponible"
+                        yield _err(f"fournisseur_indisponible:{nom}: {exc}")
+                        yield {"type": "done"}
+                        return
+                    suivant = reste[0]
+                    conf = self.confirmations.creer(
+                        "fallback_bascule",
+                        {
+                            "depuis": nom,
+                            "vers": suivant,
+                            "raison": str(exc),
+                            "session_id": requete.session_id,
+                        },
+                    )
+                    journal.evenement(
+                        "confirmation_demandee",
+                        session_id=requete.session_id,
+                        id=conf.id,
+                        type="fallback_bascule",
+                        depuis=nom,
+                        vers=suivant,
+                    )
+                    yield {
+                        "type": "pending_confirmation",
+                        "id": conf.id,
+                        "confirmation_type": "fallback_bascule",
+                        "payload": conf.payload,
+                    }
+                    reponse = await self.confirmations.attendre(conf)
+                    if reponse is None:
+                        journal.evenement("confirmation_expiree", id=conf.id, depuis=nom, vers=suivant)
+                        fournisseur_final = nom
+                        statut = "confirmation_timeout"
+                        yield _err("confirmation_timeout")
+                        yield {"type": "done"}
+                        return
+                    if not reponse:
+                        journal.evenement("confirmation_refusee", id=conf.id, depuis=nom, vers=suivant)
+                        fournisseur_final = nom
+                        statut = "fallback_refuse"
+                        yield _err("fallback_refuse")
+                        yield {"type": "done"}
+                        return
+                    journal.evenement("confirmation_acceptee", id=conf.id, depuis=nom, vers=suivant)
+                    if tokens_emis:
+                        # Des tokens partiels du fournisseur tombé sont déjà
+                        # dans le flux : le client (C6/C7) écarte le texte
+                        # partiel à la réception de cet événement.
+                        yield {"type": "token_reset", "depuis": nom, "vers": suivant}
+                    # confirmé : itération suivante => fournisseur suivant
+        finally:
+            if decision is not None:
+                journal.evenement(
+                    "requete_terminee",
+                    session_id=requete.session_id,
+                    statut=statut,
+                    fournisseur=fournisseur_final,
+                    donnee=decision.donnee,
+                    action=decision.action,
+                    destination=decision.destination,
+                    confirmation=decision.confirmation,
+                    sensible=decision.sensible,
+                    lourd=decision.lourd,
+                    duree_ms=round((time.perf_counter() - debut) * 1000, 1),
                 )
-                yield {
-                    "type": "pending_confirmation",
-                    "id": conf.id,
-                    "confirmation_type": "fallback_bascule",
-                    "payload": conf.payload,
-                }
-                reponse = await self.confirmations.attendre(conf)
-                if reponse is None:
-                    yield _err("confirmation_timeout")
-                    yield {"type": "done"}
-                    return
-                if not reponse:
-                    yield _err("fallback_refuse")
-                    yield {"type": "done"}
-                    return
-                # confirmé : itération suivante => fournisseur suivant
+            else:
+                journal.evenement(
+                    "requete_terminee",
+                    session_id=requete.session_id,
+                    statut=statut,
+                    fournisseur=fournisseur_final,
+                    duree_ms=round((time.perf_counter() - debut) * 1000, 1),
+                )
 
 
 def _err(message: str) -> dict:

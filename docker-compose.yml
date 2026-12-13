@@ -1,0 +1,20 @@
+# Pure-Améthyste — orchestration locale.
+# Aujourd'hui : le noyau (C1/C1.bis). La mémoire (C3) et le vocal (C4)
+# viendront s'ajouter comme services dans ce fichier.
+#
+# Barrière d'authentification de l'API : livrée en C6 avec le client Android
+# (token d'appairage par appareil). D'ici là, ne PAS exposer le port 8000
+# au-delà du réseau Tailscale de la machine.
+
+services:
+  noyau:
+    build: ./noyau
+    ports:
+      - "8000:8000"
+    environment:
+      TENSORX_API_KEY: ${TENSORX_API_KEY:-}
+      MISTRAL_API_KEY: ${MISTRAL_API_KEY:-}
+    volumes:
+      # config montée en lecture seule : éditer config.yaml sans rebuild
+      - ./noyau/config:/app/config:ro
+    restart: unless-stopped
