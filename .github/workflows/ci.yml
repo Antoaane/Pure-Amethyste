@@ -1,7 +1,7 @@
 # CI du dépôt : lint (ruff) + tests (pytest) par service.
-# - job `noyau` : installe aussi le paquet `politique` (C2) — le moteur
-#   de politique est monté dans le noyau (mode `politique` de la config) ;
-# - job `politique` : le paquet C2 est testé isolément.
+# - job `noyau` : installe aussi les paquets `politique` (C2) et `memoire`
+#   (C3) — le moteur de politique et la mémoire sont montés dans le noyau ;
+# - jobs `politique` / `memoire` : chaque paquet testé isolément.
 name: CI
 
 on:
@@ -25,10 +25,12 @@ jobs:
           cache-dependency-path: |
             noyau/pyproject.toml
             politique/pyproject.toml
+            memoire/pyproject.toml
 
       - name: Installer
         run: |
           pip install -e ../politique
+          pip install -e ../memoire
           pip install -e ".[dev]"
 
       - name: Lint
@@ -50,6 +52,29 @@ jobs:
           python-version: "3.11"
           cache: pip
           cache-dependency-path: politique/pyproject.toml
+
+      - name: Installer
+        run: pip install -e ".[dev]"
+
+      - name: Lint
+        run: ruff check .
+
+      - name: Tests
+        run: pytest -q
+
+  memoire:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: memoire
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: memoire/pyproject.toml
 
       - name: Installer
         run: pip install -e ".[dev]"

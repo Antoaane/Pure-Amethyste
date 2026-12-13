@@ -10,7 +10,7 @@
 6. En cas de panne fournisseur : `pending_confirmation` (type `fallback_bascule`), bascule seulement après confirmation d'Antoine.
 7. La réponse est streamée en SSE (`token`, `pending_confirmation`, `done`, `error`).
 8. Actions en attente (C2) : toute action rédactionnelle ou sensible exige C3 — le brouillon part à l'appareil (TTS ou affichage), confirmé/refusé depuis n'importe quelle surface via `POST /v1/pending/{id}/confirm|deny` (une action confirmée d'une surface est validée pour toutes ; à la fin du TTL, abandon silencieux, jamais exécutée).
-9. Mémoire (C3) : historique JSONL par session, index SQLite local, export Markdown sur demande.
+9. Mémoire (C3, paquet `memoire` importé par le noyau) : chaque requête et réponse est archivée en JSONL append-only (data/history, flush par événement) ; la base de faits SQLite locale (data/context) alimente l'enrichissement du prompt (faits pertinents + derniers échanges) ; export « chat » Markdown sur demande (`POST /v1/sessions/{id}/chat`, dossier notes/chats) — [docs/memoire.md](memoire.md).
 
 ## Règles générales de stockage
 

@@ -5,6 +5,14 @@ fournisseur échoue, le noyau émet `pending_confirmation` (type
 `fallback_bascule`) et n'appelle le fournisseur suivant qu'après
 confirmation. Jamais de bascule silencieuse.
 
+Mémoire (C3) : quand elle est active, le routeur enrichit le contexte
+(faits pertinents + derniers échanges, injection dans les messages du
+fournisseur), archive chaque requête et chaque réponse en JSONL
+append-only, et note les échanges interrompus. La mémoire est LOCALE :
+elle ne sort jamais du NUC autrement que par le fournisseur que la
+politique a autorisé ; et un échec mémoire ne casse jamais le routage
+(journalisé `memoire_erreur`).
+
 Contrainte de politique (C1.bis) : la séquence essayée pour une requête est
 filtrée par la décision — `fallback_autorise` (liste blanche, remplie par C2)
 et `sensible` (seuls les fournisseurs `prive_seulement` de la config peuvent
@@ -15,6 +23,7 @@ fournisseur non privé, même après confirmations successives.
 import asyncio
 import time
 from collections.abc import AsyncIterator
+from typing import TYPE_CHECKING
 
 from . import journal
 from .config import Config
@@ -22,6 +31,9 @@ from .confirmations import GestionnaireConfirmations
 from .decision import NIVEAUX_AXES, Decision
 from .politique import MoteurPolitique, Requete
 from .providers import Provider, ProviderError
+
+if TYPE_CHECKING:  # import d'annotation uniquement : le paquet C3 est optionnel
+    from memoire import Memoire
 
 NIVEAUX_D = NIVEAUX_AXES["donnee"]
 
@@ -71,11 +83,39 @@ class Routeur:
         providers: dict[str, Provider],
         politique: MoteurPolitique,
         confirmations: GestionnaireConfirmations,
+        memoire: "Memoire | None" = None,
     ) -> None:
         self.config = config
         self.providers = providers
         self.politique = politique
         self.confirmations = confirmations
+        self.memoire = memoire
+
+    def _memoire_protegee(self, methode: str, *args) -> None:
+        """La mémoire ne doit jamais casser le routage : tout échec est
+        journalisé (`memoire_erreur`) et la requête suit son chemin."""
+        if self.memoire is None:
+            return
+        try:
+            getattr(self.memoire, methode)(*args)
+        except Exception as exc:  # noqa: BLE001 — résilience volontaire
+            journal.evenement("memoire_erreur", raison=str(exc))
+
+    def _enrichir_contexte(self, requete: Requete, contexte: dict) -> dict:
+        """Faits pertinents + derniers échanges, prêts pour le prompt du
+        fournisseur. Exécuté dans un thread (SQLite + lecture d'archive)."""
+        historique = self.memoire.contexte_recent(
+            requete.session_id, self.config.memoire_contexte_n
+        )
+        faits = self.memoire.faits_pertinents(
+            requete.text, self.config.memoire_faits_limite
+        )
+        enrichi = dict(contexte or {})
+        enrichi["memoire"] = {
+            "historique": historique,
+            "faits": [fait.content for fait in faits],
+        }
+        return enrichi
 
     def _fournisseur_autorise(self, nom: str, decision: Decision) -> bool:
         """Une requête ne peut être traitée que par un fournisseur autorisé
@@ -116,6 +156,8 @@ class Routeur:
         statut = "erreur"
         fournisseur_final: str | None = None
         decision: Decision | None = None
+        reponse_accumulee: list[str] = []
+        evenement_assistant_ecrit = False
 
         try:
             journal.evenement(
@@ -139,6 +181,30 @@ class Routeur:
                 sensible=decision.sensible,
                 lourd=decision.lourd,
             )
+            # ── Mémoire (C3) : enrichissement local puis archivage de la
+            # requête. Ordre : lire le contexte PASSÉ, puis écrire la
+            # requête courante — le fournisseur reçoit le texte et les
+            # échanges précédents, jamais la requête en double.
+            if self.memoire is not None:
+                try:
+                    contexte = await asyncio.to_thread(
+                        self._enrichir_contexte, requete, contexte
+                    )
+                except Exception as exc:  # noqa: BLE001 — jamais casser le routage
+                    journal.evenement("memoire_erreur", raison=f"contexte : {exc}")
+                self._memoire_protegee(
+                    "ajouter_evenement",
+                    requete.session_id,
+                    {
+                        "role": "user",
+                        "content": requete.text,
+                        "device_id": requete.device_id,
+                        "meta": {
+                            "locale": requete.locale,
+                            "confirmation": decision.confirmation,
+                        },
+                    },
+                )
             principal = resoudre_fournisseur(decision, self.config.matrice)
             fournisseurs = self.sequence(principal, decision)
             if not fournisseurs:
@@ -167,10 +233,24 @@ class Routeur:
                 tokens_emis = 0
                 try:
                     async for morceau in provider.stream(requete.text, contexte):
+                        reponse_accumulee.append(morceau)
                         tokens_emis += 1
                         yield {"type": "token", "text": morceau}
                     fournisseur_final = nom
                     statut = "done"
+                    # réponse complète : archivée AVANT le done (un crash
+                    # du client juste après ne perd pas l'échange)
+                    self._memoire_protegee(
+                        "ajouter_evenement",
+                        requete.session_id,
+                        {
+                            "role": "assistant",
+                            "content": "".join(reponse_accumulee),
+                            "device_id": requete.device_id,
+                            "meta": {"fournisseur": nom},
+                        },
+                    )
+                    evenement_assistant_ecrit = True
                     yield {"type": "done", "fournisseur": nom}
                     return
                 except ProviderError as exc:
@@ -232,9 +312,23 @@ class Routeur:
                         # Des tokens partiels du fournisseur tombé sont déjà
                         # dans le flux : le client (C6/C7) écarte le texte
                         # partiel à la réception de cet événement.
+                        reponse_accumulee.clear()  # la mémoire n'archive pas les ordures
                         yield {"type": "token_reset", "depuis": nom, "vers": suivant}
                     # confirmé : itération suivante => fournisseur suivant
         finally:
+            # échange interrompu (erreur, timeout, refus) : trace système —
+            # l'historique reste complet côté mémoire
+            if self.memoire is not None and not evenement_assistant_ecrit:
+                self._memoire_protegee(
+                    "ajouter_evenement",
+                    requete.session_id,
+                    {
+                        "role": "system",
+                        "content": f"échange interrompu : {statut}",
+                        "device_id": requete.device_id,
+                        "meta": {"statut": statut, "fournisseur": fournisseur_final},
+                    },
+                )
             if decision is not None:
                 journal.evenement(
                     "requete_terminee",

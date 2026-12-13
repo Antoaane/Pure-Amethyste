@@ -1,6 +1,8 @@
 """API HTTP du noyau : POST /v1/requests (SSE), /v1/confirmations, /healthz,
-et configuration à chaud du modèle de routage Ollama."""
+configuration à chaud du modèle de routage Ollama, et export « chat »
+d'une session (C3, sur demande explicite)."""
 
+import asyncio
 import json
 from pathlib import Path
 
@@ -57,7 +59,18 @@ def creer_app(
             for nom, conf in config.fournisseurs.items()
         }
     confirmations = GestionnaireConfirmations(config.confirmation_timeout_s)
-    routeur = Routeur(config, providers, politique, confirmations)
+    # ── Mémoire (C3) : paquet `memoire`, API Python interne ──
+    memoire = None
+    if config.memoire_active:
+        try:
+            from memoire import Memoire, SessionInconnue
+        except ImportError as exc:
+            raise RuntimeError(
+                "memoire active : le paquet `memoire` (chantier C3) n'est pas "
+                "installé — pip install -e memoire (voir docs/memoire.md)"
+            ) from exc
+        memoire = Memoire.depuis_dossier(config.memoire_data)
+    routeur = Routeur(config, providers, politique, confirmations, memoire=memoire)
 
     def _sse(event: dict) -> str:
         return f"event: {event['type']}\ndata: {json.dumps(event, ensure_ascii=False)}\n\n"
@@ -114,6 +127,21 @@ def creer_app(
 
         app.include_router(creer_router_pending(magasin_actions))
         app.state.actions = magasin_actions
+
+    # ── Export « chat » (C3) : demande explicite pendant/après une
+    # conversation — Markdown lisible dans notes/chats/ (chantier C7).
+    if memoire is not None:
+        from memoire import SessionInconnue
+
+        app.state.memoire = memoire
+
+        @app.post("/v1/sessions/{session_id}/chat")
+        async def exporter_chat(session_id: str) -> dict:
+            try:
+                chemin = await asyncio.to_thread(memoire.sauvegarder_chat, session_id)
+            except SessionInconnue as exc:
+                raise HTTPException(status_code=404, detail=str(exc)) from exc
+            return {"session_id": session_id, "chemin": str(chemin)}
 
     @app.put("/v1/config/routing")
     async def modifier_routage(corps: CorpsConfigRoutage) -> dict:

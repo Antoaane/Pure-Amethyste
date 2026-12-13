@@ -27,6 +27,12 @@ COPY politique/regles/ ./politique/regles/
 
 RUN pip install --no-cache-dir -e ./politique
 
+# Mémoire (C3) : paquet `memoire`, données dans /app/data (bind mount compose)
+COPY memoire/pyproject.toml ./memoire/
+COPY memoire/src/ ./memoire/src/
+
+RUN pip install --no-cache-dir -e ./memoire
+
 EXPOSE 8000
 
 CMD ["python", "-m", "uvicorn", "noyau.api:app", "--host", "0.0.0.0", "--port", "8000"]

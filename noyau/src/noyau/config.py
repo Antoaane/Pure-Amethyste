@@ -36,6 +36,12 @@ class Config:
     # chemin des règles C2 (mode `politique`) : None = défaut du paquet
     # (politique/regles, ou PA_POLITIQUE_REGLES)
     politique_regles: str | None = None
+    # ── Mémoire (C3) ──
+    memoire_active: bool = False
+    # dossier data/ : None = PA_MEMOIRE_DATA, sinon "data" relatif au cwd
+    memoire_data: str | None = None
+    memoire_contexte_n: int = 10   # derniers échanges réinjectés dans le prompt
+    memoire_faits_limite: int = 5   # faits pertinents max par requête
 
 
 def _valider_matrice(matrice: dict, fournisseurs: dict[str, ConfigFournisseur]) -> None:
@@ -118,6 +124,7 @@ def charger_config(chemin: str | Path) -> Config:
     _valider_matrice(matrice, fournisseurs)
 
     section_politique = data.get("politique", {})
+    section_memoire = data.get("memoire", {})
     return Config(
         matrice=matrice,
         chaine_fallback=chaine,
@@ -125,4 +132,8 @@ def charger_config(chemin: str | Path) -> Config:
         fournisseurs=fournisseurs,
         politique_mode=section_politique.get("mode", "factice"),
         politique_regles=section_politique.get("regles"),
+        memoire_active=bool(section_memoire.get("active", False)),
+        memoire_data=section_memoire.get("data"),
+        memoire_contexte_n=int(section_memoire.get("contexte_n", 10)),
+        memoire_faits_limite=int(section_memoire.get("faits_limite", 5)),
     )
