@@ -1,6 +1,7 @@
 # Pure-Améthyste — orchestration locale.
-# Aujourd'hui : le noyau (C1/C1.bis). La mémoire (C3) et le vocal (C4)
-# viendront s'ajouter comme services dans ce fichier.
+# Aujourd'hui : le noyau (C1/C1.bis) embarquant le moteur de politique
+# (C2, paquet `politique`). La mémoire (C3) et le vocal (C4) viendront
+# s'ajouter comme services dans ce fichier.
 #
 # ⚠️ Barrière d'authentification : livrée en C6 avec le client Android
 # (token d'appairage par appareil). D'ici là, ne PAS exposer le port 8000
@@ -8,18 +9,28 @@
 
 services:
   noyau:
-    build: ./noyau
+    # Contexte = racine du dépôt : l'image installe le noyau ET le
+    # paquet politique (C2) — les gardes s'exécutent dans le routeur.
+    build:
+      context: .
+      dockerfile: noyau/Dockerfile
     ports:
       - "8000:8000"
     environment:
       TENSORX_API_KEY: ${TENSORX_API_KEY:-}
       MISTRAL_API_KEY: ${MISTRAL_API_KEY:-}
+      # Règles YAML de la politique (C2) : dossier monté ci-dessous.
+      PA_POLITIQUE_REGLES: /app/politique/regles
     volumes:
       # config montée en lecture seule : éditer config.yaml sans rebuild
-      - ./noyau/config:/app/config:ro
+      - ./noyau/config:/app/noyau/config:ro
+      # règles de politique montées en lecture seule : éditer le YAML
+      # de sensibilité sans rebuild (rechargées au redémarrage du noyau ;
+      # un YAML invalide empêche le service de démarrer)
+      - ./politique/regles:/app/politique/regles:ro
       # data/ persistant : chemin canonique de C3 (history, context) et
-      # C7 (notes, index). Bind mount : les notes Markdown restent sur le
-      # système de fichiers de l'hôte (synchronisation Proton Drive).
+      # C7 (notes, index). Bind mount : les notes Markdown restent sur
+      # le système de fichiers de l'hôte (synchronisation Proton Drive).
       # Les services futurs monteront le même dossier.
       - ./data:/app/data
     # Santé surveillée par compose : le noyau est "healthy" quand /healthz

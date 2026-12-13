@@ -106,7 +106,9 @@ class Garde(ABC):
     description: str = ""
     quand: Conditions = field(default_factory=Conditions)
 
-    type: str = "garde"  # surchargé par chaque sous-classe
+    # attribut de classe (pas un champ) : chaque sous-classe le surcharge
+    # pour identifier son type — jamais écrasé par l'instanciation.
+    type = "garde"
 
     def applicable(self, classification: Classification) -> bool:
         return conditions_matche(self.quand, classification)

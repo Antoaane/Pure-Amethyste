@@ -76,6 +76,10 @@ def test_gardes_applicables_et_route(moteur):
     ids = [g.regle_id for g in d.gardes]
     assert "secrets-prive" in ids
     assert "force-tensorx" in ids
+    # chaque garde s'identifie par son type mécanique
+    types = {g.regle_id: g.type for g in d.gardes}
+    assert types["secrets-prive"] == "prive_uniquement"
+    assert types["force-tensorx"] == "fournisseur_force"
     assert d.route.prive_uniquement
     assert d.route.fournisseur_force == "tensorx"
 

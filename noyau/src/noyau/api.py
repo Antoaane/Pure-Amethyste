@@ -46,7 +46,11 @@ def creer_app(
     if config is None:
         config = charger_config(chemin_config)
     if politique is None:
-        politique = moteur_depuis_mode(config.politique_mode)
+        politique = moteur_depuis_mode(
+            config.politique_mode,
+            chemin_regles=config.politique_regles,
+            fournisseurs_connus=list(config.fournisseurs),
+        )
     if providers is None:
         providers = {
             nom: LiteLLMProvider(conf)
@@ -99,6 +103,17 @@ def creer_app(
             "keep_alive": ollama.keep_alive,
             "chaine_fallback": config.chaine_fallback,
         }
+
+    # ── Actions en attente (C2) ────────────────────────────────────────────
+    # Montés quand le vrai moteur de politique est actif : le magasin est
+    # unique, une action confirmée depuis n'importe quelle surface
+    # (téléphone, tablette, futur web) est validée pour toutes.
+    magasin_actions = getattr(politique, "magasin_actions", None)
+    if magasin_actions is not None:
+        from politique.api import creer_router as creer_router_pending
+
+        app.include_router(creer_router_pending(magasin_actions))
+        app.state.actions = magasin_actions
 
     @app.put("/v1/config/routing")
     async def modifier_routage(corps: CorpsConfigRoutage) -> dict:

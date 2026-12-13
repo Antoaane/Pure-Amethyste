@@ -33,6 +33,9 @@ class Config:
     confirmation_timeout_s: int = 120
     fournisseurs: dict[str, ConfigFournisseur] = field(default_factory=dict)
     politique_mode: str = "factice"
+    # chemin des règles C2 (mode `politique`) : None = défaut du paquet
+    # (politique/regles, ou PA_POLITIQUE_REGLES)
+    politique_regles: str | None = None
 
 
 def _valider_matrice(matrice: dict, fournisseurs: dict[str, ConfigFournisseur]) -> None:
@@ -114,10 +117,12 @@ def charger_config(chemin: str | Path) -> Config:
     matrice = data.get("matrice", {})
     _valider_matrice(matrice, fournisseurs)
 
+    section_politique = data.get("politique", {})
     return Config(
         matrice=matrice,
         chaine_fallback=chaine,
         confirmation_timeout_s=int(fallback.get("confirmation_timeout_s", 120)),
         fournisseurs=fournisseurs,
-        politique_mode=data.get("politique", {}).get("mode", "factice"),
+        politique_mode=section_politique.get("mode", "factice"),
+        politique_regles=section_politique.get("regles"),
     )
