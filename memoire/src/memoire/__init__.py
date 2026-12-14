@@ -14,6 +14,7 @@ from .archives import Archives
 from .chat import exporter
 from .contexte import BaseFaits, mots_cles
 from .erreurs import ErreurMemoire, SessionInconnue
+from .extracteur import extraire_fait
 from .schema import Evenement, Fait, maintenant, normaliser
 
 __version__ = "0.1.0"
@@ -27,6 +28,7 @@ __all__ = [
     "Memoire",
     "SessionInconnue",
     "exporter",
+    "extraire_fait",
     "maintenant",
     "mots_cles",
     "normaliser",

@@ -26,6 +26,46 @@ class ConfigFournisseur:
     prive_seulement: bool = False
 
 
+# ── Déclencheur de faits (C3.bis) ────────────────────────────────────────────
+# Formulations explicites de mémorisation, en français, insensibles à la
+# casse. Le fait = texte après le motif ; kind forcé en « preference » si
+# le contenu contient « je préfère » / « j'aime » (voir memoire.extracteur).
+KINDS_FAITS_VALIDES = ("preference", "fait", "decision")
+FORMULATIONS_DEFAUT = [
+    {"motif": "retiens que", "kind": "fait"},
+    {"motif": "souviens-toi que", "kind": "fait"},
+    {"motif": "souviens toi que", "kind": "fait"},  # variante STT sans tiret
+    {"motif": "note que", "kind": "fait"},
+    {"motif": "je préfère", "kind": "preference"},
+    {"motif": "je prefere", "kind": "preference"},  # variante STT sans accent
+    {"motif": "j'aime", "kind": "preference"},
+    {"motif": "j'adore", "kind": "preference"},
+]
+
+
+def _valider_formulations(formulations: object) -> None:
+    """Section memoire.formulation : des {motif, kind} explicites — un
+    YAML ambigu est refusé au démarrage, jamais interprété en silence."""
+    if not isinstance(formulations, list):
+        raise ConfigError(
+            "memoire.formulation : une liste est attendue "
+            f"(entrées {{motif, kind}}), reçu {type(formulations).__name__}"
+        )
+    for i, entree in enumerate(formulations):
+        if not isinstance(entree, dict) or not {"motif", "kind"} <= set(entree):
+            raise ConfigError(
+                f"memoire.formulation[{i}] : entrée invalide {entree!r} "
+                "(clés requises : motif, kind)"
+            )
+        if not str(entree["motif"]).strip():
+            raise ConfigError(f"memoire.formulation[{i}] : motif vide")
+        if entree["kind"] not in KINDS_FAITS_VALIDES:
+            raise ConfigError(
+                f"memoire.formulation[{i}] : kind invalide {entree['kind']!r} "
+                f"(valides : {', '.join(KINDS_FAITS_VALIDES)})"
+            )
+
+
 @dataclass
 class Config:
     matrice: dict = field(default_factory=dict)
@@ -42,6 +82,11 @@ class Config:
     memoire_data: str | None = None
     memoire_contexte_n: int = 10   # derniers échanges réinjectés dans le prompt
     memoire_faits_limite: int = 5   # faits pertinents max par requête
+    # C3.bis : déclencheur de faits — formulations explicites {motif, kind},
+    # première qui matche gagne. Liste vide = déclencheur désactivé.
+    memoire_formulations: list[dict] = field(
+        default_factory=lambda: [dict(e) for e in FORMULATIONS_DEFAUT]
+    )
 
 
 def _valider_matrice(matrice: dict, fournisseurs: dict[str, ConfigFournisseur]) -> None:
@@ -125,6 +170,11 @@ def charger_config(chemin: str | Path) -> Config:
 
     section_politique = data.get("politique", {})
     section_memoire = data.get("memoire", {})
+    formulation = section_memoire.get("formulation")
+    if formulation is None:
+        formulation = [dict(e) for e in FORMULATIONS_DEFAUT]
+    else:
+        _valider_formulations(formulation)
     return Config(
         matrice=matrice,
         chaine_fallback=chaine,
@@ -136,4 +186,5 @@ def charger_config(chemin: str | Path) -> Config:
         memoire_data=section_memoire.get("data"),
         memoire_contexte_n=int(section_memoire.get("contexte_n", 10)),
         memoire_faits_limite=int(section_memoire.get("faits_limite", 5)),
+        memoire_formulations=formulation,
     )
