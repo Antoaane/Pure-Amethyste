@@ -15,7 +15,8 @@ docker compose ps        # attendre "healthy" (healthcheck /healthz)
 curl http://localhost:8000/healthz
 ```
 
-Tests et lint (première fois : `cd noyau && pip install -e ".[dev]"`) :
+Tests et lint (première fois : `cd noyau && pip install -e ".[dev]"`
+et `pip install -e ../politique`) :
 
 ```bash
 make test                # pytest — fournisseurs mockés, aucun réseau requis
@@ -74,7 +75,10 @@ Hors MVP : Proton Mail, messageries, connecteur Home Assistant, frontend web.
 
 ```
 noyau/    Service noyau C1 : API HTTP, routage, fallbacks, streaming SSE
-politique/  Moteur de politique C2 (à venir)
+politique/  Moteur de politique C2 : règles YAML de sensibilité, gardes
+           strict en code, prompts jugement, actions en attente (TTL,
+           confirmation multi-surfaces) — monté dans le noyau ;
+           format documenté dans docs/politique.md
 memoire/    Stockage C3 (à venir)
 vocal/      Pipeline vocal serveur C4 (à venir)
 app-android/  App vocale C6 (à venir)

@@ -25,7 +25,8 @@ partagée avec Home Assistant). Le conteneur noyau atteint l'hôte par
 adapter `routeur.ollama.base_url` dans `noyau/config/config.yaml`
 (`http://host.docker.internal:11434/v1` sous Docker Desktop).
 
-Tests et lint (la première fois : `cd noyau && pip install -e ".[dev]"`) :
+Tests et lint (la première fois : `cd noyau && pip install -e ".[dev]"`
+et `pip install -e ../politique` — le moteur C2 est monté dans le noyau) :
 
 ```bash
 make test                   # = pytest (fournisseurs mockés, pas de réseau)
@@ -39,6 +40,16 @@ python noyau/scripts/test_sse_client.py --texte "résume ce document" --auto-con
 ```
 
 Arrêt : `make down`.
+
+### Politique de sensibilité (C2)
+
+Les règles YAML vivent dans `politique/regles/` (montées en lecture seule
+dans le conteneur : éditables sans rebuild, rechargées au redémarrage).
+Un YAML invalide **empêche le noyau de démarrer** — tous les problèmes
+sont listés dans les logs. Format et invariants :
+[docs/politique.md](politique.md). Le chemin est paramétrable via
+`politique.regles` dans `noyau/config/config.yaml` ou `PA_POLITIQUE_REGLES`
+(voir `.env.example`).
 
 ### Layout des données
 

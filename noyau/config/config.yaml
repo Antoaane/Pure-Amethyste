@@ -47,6 +47,9 @@ fallback:
   confirmation_timeout_s: 120
 
 politique:
-  # Le moteur réel est fourni par C2 (politique.requete_vers_decision).
-  # Sans C2, une politique factice déterministe est utilisée (mode tests).
-  mode: factice
+  # Moteur C2 (paquet `politique/` du dépôt) : règles YAML versionnées,
+  # gardes strict en code, actions en attente avec TTL.
+  # `factice` = repli déterministe sans C2 (tests, dév sans le paquet).
+  mode: politique
+  # regles: /chemin/vers/regles   # optionnel — défaut : politique/regles
+  #                                # (variable PA_POLITIQUE_REGLES admise)

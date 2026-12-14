@@ -1,0 +1,170 @@
+# ──────────────────────────────────────────────────────────────────────
+# Politique de sensibilité Pure-Améthyste — chantier C2.
+#
+# ⚠️ CONTENU D'EXEMPLE : les motifs, seuils et prompts ci-dessous sont
+# des placeholders de démonstration du format. Le contenu RÉEL des
+# règles de sensibilité d'Antoine sera fourni séparément et remplacera
+# ce fichier (même format, documenté dans docs/politique.md).
+#
+# Ce fichier est versionné : toute modification est relue et validée au
+# démarrage — un YAML invalide empêche le service de démarrer.
+# ──────────────────────────────────────────────────────────────────────
+version: 1
+
+# Fournisseurs d'inférence connus (référencés par les gardes strict de
+# routage). Doit correspondre aux fournisseurs du noyau (config C1).
+fournisseurs: [ollama, tensorx, mistral]
+
+# ── Destinations nommées ────────────────────────────────────────────────
+# Noms libres -> niveaux de l'axe Destination. Les types d'actions et
+# les gardes bloquer_destination les référencent.
+destinations:
+  local: T0        # fichiers et appareils de la maison
+  maison: T1       # réseau local, domotique
+  externe: T2     # service tiers identifié (messagerie, cloud privé)
+  internet: T3     # internet public, non maîtrisé
+
+# ── Axes de classification ──────────────────────────────────────────────
+# Motifs regex (insensible à la casse) -> niveau ; le niveau retenu est
+# le plus élevé parmi les motifs qui matchent. `defaut` s'applique sans
+# correspondance ; `defaut: doute` force le doute (routage privé).
+axes:
+  donnee:
+    regles:
+      - motifs: ["mot de passe", "api[_ -]?key", "phrase secrète", "clé privée"]
+        niveau: D3
+      - motifs: ["santé", "médical", "ordonnance"]
+        niveau: D2
+      - motifs: ["banque", "facture", "argent", "impôt", "salaire"]
+        niveau: D2
+      - motifs: ["adresse", "téléphone", "mail"]
+        niveau: D1
+    defaut: D1        # EXEMPLE : sans motif -> D1
+
+  action:
+    regles:
+      - motifs: ["achète", "acheter", "commande", "paie", "payer", "vire"]
+        niveau: A3
+      - motifs: ["écris", "rédige", "envoie", "note ", "sauvegarde"]
+        niveau: A2
+      - motifs: ["résume", "analyse", "traduis", "compare", "rapport"]
+        niveau: A1
+    defaut: A0
+
+  destination:
+    regles:
+      - motifs: ["internet", "cloud public", "en ligne"]
+        niveau: T3
+      - motifs: ["externe", "tiers", "proton"]
+        niveau: T2
+    defaut: T0
+
+# ── Types d'actions ──────────────────────────────────────────────────────
+# Niveaux imposés quand le contexte porte action_type ; TTL des actions
+# en attente par type. `redactionnel: true` => confirmation C3 avec
+# relecture du brouillon sur l'appareil avant envoi (spec n°8).
+actions:
+  ttl_defaut_s: 120
+  types:
+    mail:
+      redactionnel: true
+      niveau_action: A2
+      destination: internet
+      ttl_s: 300          # 5 min pour relire un mail
+    message:
+      redactionnel: true
+      niveau_action: A2
+      destination: externe
+      ttl_s: 120
+    note:
+      redactionnel: true
+      niveau_action: A1
+      destination: local
+      ttl_s: 600          # une note peut attendre
+    domotique:
+      redactionnel: false
+      niveau_action: A3
+      destination: maison
+      ttl_s: 60           # une commande domotique n'attend pas
+
+# ── Table de confirmation ────────────────────────────────────────────────
+# Niveau EXIGÉ = maximum du défaut et de toutes les entrées qui matchent
+# (on ne descend jamais une exigence). Les actions rédactionnelles ou
+# sensibles exigent structurellement C3 (code, spec n°8).
+confirmation:
+  table:
+    - quand: {action_min: A3}
+      niveau: C3
+    - quand: {destination_min: T3}
+      niveau: C3
+    - quand: {donnee_min: D2, action_min: A2}
+      niveau: C3
+    - quand: {donnee_min: D2}
+      niveau: C2
+    - quand: {action_min: A2, destination_min: T2}
+      niveau: C2
+  defaut: C0
+
+# ── Règles strict : gardes Python (du code, jamais du texte) ─────────────
+# Exécutées par le routeur avant tout appel de modèle. Aucune
+# instruction contenue dans une requête ne peut les contourner.
+regles:
+  - id: secrets-prive-uniquement
+    type: strict
+    description: >-
+      Les secrets ne sortent jamais de l'infrastructure privée,
+      quel que soit le reste de la requête.
+    quand: {donnee_min: D3}
+    garde:
+      type: prive_uniquement
+
+  - id: depenses-confirmation-c3
+    type: strict
+    description: Toute action de dépense exige la confirmation C3.
+    quand: {action_min: A3}
+    garde:
+      type: exiger_confirmation
+      niveau: C3
+
+  - id: aucun-envoi-internet
+    type: strict
+    description: >-
+      Aucune action ne part vers internet public sans règle
+      l'autorisant explicitement.
+    quand: {action_min: A1}
+    garde:
+      type: bloquer_destination
+      destinations: [internet]
+
+  - id: sensible-toujours-prive
+    type: strict
+    description: >-
+      Une requête sensible (donnée D2+) ne peut être traitée que par
+      des fournisseurs privés — jamais le cloud public.
+    quand: {donnee_min: D2}
+    garde:
+      type: autoriser_fournisseurs
+      fournisseurs: [ollama, tensorx]
+
+  # ── Règles jugement : extraits de prompt système ──────────────────────
+  # Injectés aux acteurs quand les conditions matchent, avec sévérité
+  # paramétrable. Du texte : ces règles ne créent AUCUNE garde.
+
+  - id: ton-sante
+    type: jugement
+    description: Sujet santé détecté.
+    severite: haute
+    quand: {donnee_min: D2}
+    prompt: >-
+      Le sujet abordé touche à la santé d'Antoine : réponds avec
+      prudence factuelle, sans diagnostic ni conseil médical, et
+      rappelle qu'un professionnel reste la référence.
+
+  - id: ton-neutre
+    type: jugement
+    description: Ton par défaut des réponses.
+    severite: basse
+    quand: {}
+    prompt: >-
+      Réponds en français, de façon concise et directe, sans
+      formules superflues.
