@@ -1,0 +1,26 @@
+# Add-on HAOS « Pure-Améthyste Ollama » — manifeste.
+# Format add-on Home Assistant OS (config.yaml) ; options et schéma :
+# https://developers.home-assistant.io/docs/add-ons/configuration-format
+name: Pure-Améthyste Ollama
+version: "0.1.0"
+slug: ollama
+description: >-
+  Serveur d'inférence local Ollama pour Pure-Améthyste — modèle tiré au
+  premier démarrage, port 11434 interne au réseau hassio (résolu par
+  slug depuis l'add-on noyau).
+url: https://github.com/Antoaane/Pure-Amethyste
+arch:
+  - amd64
+startup: services
+boot: auto
+map:
+  - share:rw
+environment:
+  # modèles persistés dans le dossier canonique du dépôt (partage share,
+  # visible par Samba) : jamais retéléchargés à chaque mise à jour.
+  OLLAMA_MODELS: /share/pure-amethyste/ollama
+options:
+  # modèle tiré au premier démarrage (doit exister dans le catalogue ollama)
+  model: "qwen3:4b"
+schema:
+  model: str

@@ -91,38 +91,35 @@ requêtes, lire la config de routage et trancher des confirmations.
   routes du noyau), cette contrainte se relâchera à Tailscale + token —
   jamais sur Internet.
 
-## Packaging Home Assistant OS (stratégie, sans implémentation)
+## Packaging Home Assistant OS
 
-Objectif : **les mêmes images Docker servent les deux cibles** — le NUC sous
+Objectif : **les mêmes sources servent les deux cibles** — le NUC sous
 Home Assistant OS (add-ons) et le déploiement docker-compose classique.
 
-Principe : le dépôt standard de services (`docker-compose.yml`, `Makefile`)
-reste la source de vérité ; le packaging HAOS est une coquille de
-distribution par-dessus les images existantes, pas une seconde façon de
-builder. Concrètement, quand le premier add-on sera réellement packagé
-(au plus tôt avec C4, quand le deuxième service Python existera) :
+**Implémenté (C3.5)** : le dossier `haos/` est un dépôt d'add-ons local
+(`haos/repository.json`) avec deux add-ons — `haos/ollama/` (image
+officielle ollama/ollama) et `haos/noyau/` (dépôt cloné au tag
+`chantier/*`, jamais de build parallèle). Installation complète de
+zéro, options, layout des données et rollback :
+**[docs/haos.md](haos.md)**.
 
-- un dossier `haos/` à la racine contiendra un **dépôt d'add-ons** HA :
-  `haos/repository.json` + un sous-dossier par add-on
-  (`haos/noyau/`, `haos/vocal/`, …) ;
-- chaque add-on est décrit par son `config.yaml` HA (nom, version, `arch`,
-  `ports`, `map`, `options`/`schema`) et un `Dockerfile` d'une ligne qui
-  fait `FROM` l'image du service correspondant (construite par la CI du
-  dépôt) — jamais de build parallèle ;
-- les options utilisateur (clés d'API, chemins, tailles) transitent par
-  `options.json` + `schema.json` HA, mappées vers les variables
-  d'environnement existantes (`.env.example` reste la documentation des
-  variables : `MISTRAL_API_KEY`, `TENSORX_API_KEY`, puis `PA_<SERVICE>_*`) ;
-- les données persistent dans le partage HA `addon_config`/`share` mappé
-  vers le même layout `data/` (history, context, notes, index) ;
-- la CI GitHub Actions (déjà en place pour lint + pytest) publiera les
-  images sur le registre GHCR du dépôt, taggées par chantier, ce que les
-  `FROM` des add-ons consommeront.
+Le reste de la stratégie (à plus long terme) :
 
-Règle d'architecture qui reste vraie dans les deux cibles : Markdown =
-source de vérité pour tout dossier synchronisé ; SQLite uniquement dans
-`data/index` (dérivé, regénérable) ; JSONL append-only pour les archives
-froides.
+- chaque add-on est décrit par son `config.yaml` HA (nom, version,
+  `arch`, `ports`, `map`, `options`/`schema`) — pour l'instant les
+  add-ons locaux sont construits depuis la source ; quand la CI
+  publiera les images sur le registre GHCR du dépôt, les `Dockerfile`
+  des add-ons deviendront de simples `FROM` — toujours pas de build
+  parallèle ;
+- les options utilisateur (clés d'API, chemins) transitent par les
+  `options`/`schema` du `config.yaml` de l'add-on, mappées vers les
+  variables d'environnement EXISTANTES (`.env.example` reste la
+  documentation des variables : `MISTRAL_API_KEY`, `TENSORX_API_KEY`,
+  `PA_<SERVICE>_*`) ;
+- les données persistent dans le partage HA `share` mappé vers le
+  même layout `data/` (history, context, notes, index) ;
+- les add-ons futurs (C4 vocal, C7 notes) suivront le même schéma dans
+  `haos/`.
 
 ## Journalisation
 
