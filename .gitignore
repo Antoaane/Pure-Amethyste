@@ -25,3 +25,7 @@ data/notes/*
 !data/notes/.gitkeep
 data/index/*
 !data/index/.gitkeep
+
+# Artefact de dev : importer noyau.api depuis noyau/ (tests) crée un
+# dossier data/ local relatif — jamais commité, le canonique est ./data.
+noyau/data/

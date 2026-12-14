@@ -25,8 +25,9 @@ partagée avec Home Assistant). Le conteneur noyau atteint l'hôte par
 adapter `routeur.ollama.base_url` dans `noyau/config/config.yaml`
 (`http://host.docker.internal:11434/v1` sous Docker Desktop).
 
-Tests et lint (la première fois : `cd noyau && pip install -e ".[dev]"`
-et `pip install -e ../politique` — le moteur C2 est monté dans le noyau) :
+Tests et lint (la première fois : `cd noyau && pip install -e ".[dev]"`, puis
+`pip install -e ../politique -e ../memoire` — le moteur de politique C2 et la
+mémoire C3 sont montés dans le noyau) :
 
 ```bash
 make test                   # = pytest (fournisseurs mockés, pas de réseau)
@@ -50,6 +51,17 @@ sont listés dans les logs. Format et invariants :
 [docs/politique.md](politique.md). Le chemin est paramétrable via
 `politique.regles` dans `noyau/config/config.yaml` ou `PA_POLITIQUE_REGLES`
 (voir `.env.example`).
+
+### Mémoire (C3)
+
+La mémoire est active par défaut (`memoire.active: true` de
+`noyau/config/config.yaml`) : archives JSONL append-only dans
+`data/history`, base de faits SQLite locale dans `data/context/context.db`,
+export « chat » dans `data/notes/chats` (`POST /v1/sessions/{id}/chat`).
+Tout est **local au NUC** (bind mount `./data:/app/data`) : inclus dans le
+backup local, jamais synchronisé — `context.db` n'est jamais copié dans un
+dossier synchronisé. Schémas et API : [docs/memoire.md](memoire.md).
+Dossier paramétrable : `memoire.data` de la config ou `PA_MEMOIRE_DATA`.
 
 ### Layout des données
 

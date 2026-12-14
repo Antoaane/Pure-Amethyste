@@ -15,8 +15,8 @@ docker compose ps        # attendre "healthy" (healthcheck /healthz)
 curl http://localhost:8000/healthz
 ```
 
-Tests et lint (première fois : `cd noyau && pip install -e ".[dev]"`
-et `pip install -e ../politique`) :
+Tests et lint (première fois : `cd noyau && pip install -e ".[dev]"`,
+puis `pip install -e ../politique -e ../memoire`) :
 
 ```bash
 make test                # pytest — fournisseurs mockés, aucun réseau requis
@@ -79,7 +79,10 @@ politique/  Moteur de politique C2 : règles YAML de sensibilité, gardes
            strict en code, prompts jugement, actions en attente (TTL,
            confirmation multi-surfaces) — monté dans le noyau ;
            format documenté dans docs/politique.md
-memoire/    Stockage C3 (à venir)
+memoire/    Mémoire C3 : archives JSONL append-only (data/history), base de
+           faits SQLite locale (data/context), enrichissement de contexte,
+           export « chat » Markdown (data/notes/chats) — importé par le
+           noyau ; schémas documentés dans docs/memoire.md
 vocal/      Pipeline vocal serveur C4 (à venir)
 app-android/  App vocale C6 (à venir)
 data/      Données locales persistantes (contenu ignoré par git) :

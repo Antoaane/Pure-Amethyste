@@ -53,3 +53,13 @@ politique:
   mode: politique
   # regles: /chemin/vers/regles   # optionnel — défaut : politique/regles
   #                                # (variable PA_POLITIQUE_REGLES admise)
+
+# Mémoire (C3, paquet `memoire/`) : archives JSONL append-only dans
+# data/history, base de faits SQLite locale dans data/context, export
+# « chat » Markdown dans data/notes/chats. Local au NUC, jamais
+# synchronisé — stratégie de backup locale uniquement.
+memoire:
+  active: true
+  data: data            # relatif au répertoire de travail (conteneur : /app -> /app/data)
+  contexte_n: 10        # derniers échanges réinjectés dans le prompt
+  faits_limite: 5       # faits pertinents max par requête

@@ -21,6 +21,9 @@ services:
       MISTRAL_API_KEY: ${MISTRAL_API_KEY:-}
       # Règles YAML de la politique (C2) : dossier monté ci-dessous.
       PA_POLITIQUE_REGLES: /app/politique/regles
+      # Mémoire (C3) : dossier data/ monté ci-dessous (archives JSONL,
+      # base de faits SQLite locale, notes) — local au NUC uniquement.
+      PA_MEMOIRE_DATA: /app/data
     volumes:
       # config montée en lecture seule : éditer config.yaml sans rebuild
       - ./noyau/config:/app/noyau/config:ro
