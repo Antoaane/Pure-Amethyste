@@ -1,0 +1,9 @@
+{
+  "TENSORX_API_KEY": "",
+  "MISTRAL_API_KEY": "",
+  "model": "qwen3:4b",
+  "keep_alive": "5m",
+  "ollama_base_url": "http://ollama:11434/v1",
+  "PA_POLITIQUE_REGLES": "/app/politique/regles",
+  "PA_MEMOIRE_DATA": "/share/pure-amethyste"
+}

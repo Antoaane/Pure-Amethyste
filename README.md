@@ -83,6 +83,8 @@ memoire/    Mémoire C3 : archives JSONL append-only (data/history), base de
            faits SQLite locale (data/context), enrichissement de contexte,
            export « chat » Markdown (data/notes/chats) — importé par le
            noyau ; schémas documentés dans docs/memoire.md
+haos/      Dépôt d'add-ons Home Assistant OS (C3.5) : ollama + noyau,
+           installation dans docs/haos.md
 vocal/      Pipeline vocal serveur C4 (à venir)
 app-android/  App vocale C6 (à venir)
 data/      Données locales persistantes (contenu ignoré par git) :

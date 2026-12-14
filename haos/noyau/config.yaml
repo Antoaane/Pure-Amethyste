@@ -1,0 +1,48 @@
+# Add-on HAOS « Pure-Améthyste Noyau » — manifeste.
+# Format add-on Home Assistant OS (config.yaml) ; options et schéma :
+# https://developers.home-assistant.io/docs/add-ons/configuration-format
+#
+# Les clés d'options portent le nom des variables d'environnement
+# EXISTANTES du dépôt (TENSORX_API_KEY, MISTRAL_API_KEY,
+# PA_POLITIQUE_REGLES, PA_MEMOIRE_DATA) : run.sh les projette telles
+# quelles — jamais de nouvelle variable, jamais de secret en dur.
+# `model`, `keep_alive` et `ollama_base_url` patchent la config du
+# noyau au démarrage (routeur.ollama.*).
+name: Pure-Améthyste Noyau
+version: "0.1.0"
+slug: noyau
+description: >-
+  Noyau Pure-Améthyste — API 8000 (routage, politique, mémoire),
+  construit depuis le dépôt GitHub au tag chantier/*.
+url: https://github.com/Antoaane/Pure-Amethyste
+arch:
+  - amd64
+startup: services
+boot: auto
+map:
+  - share:rw
+ports:
+  8000/tcp: 8000
+ports_description:
+  8000/tcp: API du noyau — réseau local / Tailscale UNIQUEMENT, jamais Internet
+options:
+  # clés API optionnelles (vide = routage local ollama uniquement)
+  TENSORX_API_KEY: ""
+  MISTRAL_API_KEY: ""
+  # routage : tag ollama réel tiré par l'add-on Ollama (qwen3:4b)
+  model: "qwen3:4b"
+  keep_alive: "5m"
+  # add-on → add-on sur le réseau hassio : le slug de l'add-on Ollama
+  ollama_base_url: "http://ollama:11434/v1"
+  # chemins : défauts du dépôt sous HAOS (image pour les règles, partage
+  # /share pour les données) — surchargeables
+  PA_POLITIQUE_REGLES: "/app/politique/regles"
+  PA_MEMOIRE_DATA: "/share/pure-amethyste"
+schema:
+  TENSORX_API_KEY: str?
+  MISTRAL_API_KEY: str?
+  model: str
+  keep_alive: str
+  ollama_base_url: str
+  PA_POLITIQUE_REGLES: str?
+  PA_MEMOIRE_DATA: str?
