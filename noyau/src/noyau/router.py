@@ -91,15 +91,44 @@ class Routeur:
         self.confirmations = confirmations
         self.memoire = memoire
 
-    def _memoire_protegee(self, methode: str, *args) -> None:
+    def _memoire_protegee(self, methode: str, *args):
         """La mémoire ne doit jamais casser le routage : tout échec est
-        journalisé (`memoire_erreur`) et la requête suit son chemin."""
+        journalisé (`memoire_erreur`) et la requête suit son chemin.
+        Retourne le résultat de l'appel, ou None si échec/mémoire absente."""
         if self.memoire is None:
-            return
+            return None
         try:
-            getattr(self.memoire, methode)(*args)
+            return getattr(self.memoire, methode)(*args)
         except Exception as exc:  # noqa: BLE001 — résilience volontaire
             journal.evenement("memoire_erreur", raison=str(exc))
+            return None
+
+    def _declencher_fait(self, requete: Requete, decision: Decision) -> None:
+        """C3.bis : formulation explicite de mémorisation (« retiens que… »)
+        -> fait local. Déterministe (regex, aucun modèle), protégé, et
+        journalisé — jamais le contenu brut d'un fait SENSIBLE en log
+        (seulement sa longueur et son kind).
+
+        Le fait ne va nulle part d'autre que la base locale : il suit la
+        route politique de la requête, jamais un fournisseur de plus.
+        """
+        from memoire import extraire_fait  # import tardif : C3 optionnel
+
+        extraction = extraire_fait(requete.text, self.config.memoire_formulations)
+        if extraction is None:
+            return
+        resultat = self._memoire_protegee(
+            "enregistrer_fait",
+            {**extraction, "source_session": requete.session_id},
+        )
+        if resultat is None:
+            return  # échec mémoire déjà journalisé (memoire_erreur)
+        fait, cree = resultat
+        champs = {"kind": fait.kind, "caracteres": len(fait.content), "cree": cree}
+        if decision.sensible:
+            journal.evenement("fait_enregistre", **champs)
+        else:
+            journal.evenement("fait_enregistre", contenu=fait.content, **champs)
 
     def _enrichir_contexte(self, requete: Requete, contexte: dict) -> dict:
         """Faits pertinents + derniers échanges, prêts pour le prompt du
@@ -205,6 +234,8 @@ class Routeur:
                         },
                     },
                 )
+                # C3.bis : « retiens que… » -> fait local (deterministe)
+                self._declencher_fait(requete, decision)
             principal = resoudre_fournisseur(decision, self.config.matrice)
             fournisseurs = self.sequence(principal, decision)
             if not fournisseurs:

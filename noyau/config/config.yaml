@@ -63,3 +63,18 @@ memoire:
   data: data            # relatif au répertoire de travail (conteneur : /app -> /app/data)
   contexte_n: 10        # derniers échanges réinjectés dans le prompt
   faits_limite: 5       # faits pertinents max par requête
+  # Déclencheur de faits (C3.bis) : formulations explicites de
+  # mémorisation, insensibles à la casse, PREMIÈRE qui matche gagne.
+  # Le fait = texte après le motif (ponctuation de fin retirée, max 500
+  # caractères) ; kind forcé en « preference » si le contenu contient
+  # « je préfère » / « j'aime » / « j'adore ». Liste vide = déclencheur
+  # désactivé.
+  formulation:
+    - {motif: "retiens que", kind: fait}
+    - {motif: "souviens-toi que", kind: fait}
+    - {motif: "souviens toi que", kind: fait}   # variante STT sans tiret
+    - {motif: "note que", kind: fait}
+    - {motif: "je préfère", kind: preference}
+    - {motif: "je prefere", kind: preference}   # variante STT sans accent
+    - {motif: "j'aime", kind: preference}
+    - {motif: "j'adore", kind: preference}

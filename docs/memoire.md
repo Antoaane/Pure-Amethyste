@@ -79,15 +79,44 @@ Table `faits` (champs de la spec + colonne dérivée de recherche) :
 
 `enregistrer_fait` est **idempotent sur le contenu** : UNIQUE(content) ;
 un doublon met à jour (`updated_at`, `source_session`, confidence = max)
-sans jamais créer de ligne. La découverte AUTOMATIQUE de faits est
-post-MVP : au noyau de juger (et aux acteurs C6/C7 de déclencher) ;
-l'API est prête et testée.
+sans jamais créer de ligne.
 
 `faits_pertinents(requete, limite)` : les mots-clés de la requête
 (minuscules, accents pliés, stopwords filtrés, ≥ 3 caractères, max 10)
 sont cherchés par `LIKE` sur `content_norm` — insensible à la casse et
 aux accents, jokers `%`/`_` échappés — classés par nombre de mots
 partagés puis par fraîcheur. **MVP : LIKE suffit, pas d'embedding.**
+
+### Déclencheur d'enregistrement des faits (C3.bis)
+
+La base de faits se remplit par les **formulations explicites** de
+mémorisation en français — heuristique regex **déterministe** (aucune
+inférence de modèle, aucun fait implicite : post-MVP).
+
+- **Détection** (`memoire.extracteur.extraire_fait`) : la première
+  formulation de la config qui matche gagne (insensible à la casse) ;
+  le fait = texte après le motif (espaces et ponctuation de fin retirés,
+  plafonné à 500 caractères) ; motif sans contenu exploitable → rien.
+- **Kind** : celui de la formulation, **forcé `preference`** si le
+  contenu contient « je préfère » / « je prefere » / « j'aime » /
+  « j'adore ».
+- **Config** : section `memoire.formulation` du
+  `noyau/config/config.yaml` — liste `{motif, kind}` (kinds valides :
+  `preference`, `fait`, `decision`), validée au chargement ; **valeurs
+  par défaut** : « retiens que », « souviens-toi que » (et la variante
+  STT « souviens toi que »), « note que », « je préfère » / « je
+  prefere », « j'aime », « j'adore ». Liste vide = déclencheur
+  désactivé.
+- **Placement** : dans le routeur, après la décision de politique et
+  avant l'appel fournisseur ; l'enregistrement passe par
+  `_memoire_protegee` — un échec (panne SQLite…) est journalisé
+  (`memoire_erreur`), la requête est toujours servie.
+- **Journal** : `fait_enregistre` (kind, contenu, longueur, créé) —
+  mais si la décision est **sensible**, jamais le contenu brut en log :
+  seulement le kind et la longueur.
+- **Route** : le fait extrait ne va nulle part d'autre que la base
+  SQLite locale — il suit la route politique de la requête, jamais un
+  fournisseur de plus.
 
 ## API mémoire pour le noyau
 
@@ -124,9 +153,10 @@ relatif au répertoire de travail (conteneur : `/app` → `/app/data`).
   texte courant en dernier.
 - **Résilience** : tout échec mémoire est journalisé
   (`memoire_erreur`) et ne casse JAMAIS le routage.
-- Les faits ne sont pas encore extraits automatiquement (post-MVP) ;
-  l'enregistrement est déclenché par le noyau quand il le juge
-  (orchestrateurs C6/C7).
+- **Faits** : le déclencheur C3.bis (formulations explicites
+  « retiens que… ») enregistre les faits pendant la session — voir la
+  section dédiée ci-dessus. L'extraction AUTOMATIQUE (LLM, faits
+  implicites) reste post-MVP.
 
 ## Export « chat » Markdown
 
