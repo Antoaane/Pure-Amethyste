@@ -124,7 +124,7 @@ Vérifier le pare-feu de la box ; voir [docs/deploiement.md](deploiement.md).
 ## 8. Mises à jour de l'add-on noyau
 
 L'add-on noyau **clone le dépôt GitHub au tag `chantier/*`** (défaut :
-`chantier/c35`, surchargeable par
+`chantier/c35bis`, surchargeable par
 `docker build --build-arg VERSION=<tag|branche>`). Le supervisor HAOS
 construit sans `--build-arg` :
 
