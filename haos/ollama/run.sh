@@ -30,5 +30,11 @@ if ! ollama list | awk '{print $1}' | grep -qxF "$MODEL"; then
     ollama pull "$MODEL"
 fi
 
-echo "[pure-amethyste-ollama] prêt : ${MODEL} — port interne 11434"
+# warm-up : premier passage du modèle en RAM dès le démarrage — latence
+# constante à la première requête. Le OLLAMA_KEEP_ALIVE=-1 du serveur le
+# garde ensuite en mémoire jusqu'à l'arrêt de l'add-on.
+echo "[pure-amethyste-ollama] préchargement de ${MODEL}…"
+echo "" | ollama run "$MODEL" >/dev/null
+
+echo "[pure-amethyste-ollama] prêt : ${MODEL} en RAM — port interne 11434"
 wait "$SERVEUR"
