@@ -61,12 +61,27 @@ with open(chemin, encoding="utf-8") as fichier:
 
 ollama = config.setdefault("routeur", {}).setdefault("ollama", {})
 ollama["model"] = options.get("model", "qwen3:4b")   # tag ollama réel (qwen3:4b)
-ollama["keep_alive"] = options.get("keep_alive", "5m")
-ollama["base_url"] = options.get("ollama_base_url", "http://ollama:11434/v1")
+ollama["keep_alive"] = options.get("keep_alive", "-1")  # -1 : jamais déchargé
+ollama["base_url"] = options.get("ollama_base_url", "http://local-ollama:11434/v1")
 
 with open(chemin, "w", encoding="utf-8") as fichier:
     yaml.safe_dump(config, fichier, allow_unicode=True, sort_keys=False)
 PY
 
 echo "[pure-amethyste-noyau] démarrage — API sur le port 8000 (LAN/Tailscale uniquement)"
-exec python3 -m uvicorn noyau.api:app --host 0.0.0.0 --port 8000
+python3 -m uvicorn noyau.api:app --host 0.0.0.0 --port 8000 &
+UVICORN=$!
+
+# REX NUC : le supervisor exigeait un arrêt propre (exit 143 sinon) —
+# SIGTERM -> uvicorn s'arrête gracieusement (requêtes en cours
+# terminées), puis exit 0.
+arret_propre() {
+    echo "[pure-amethyste-noyau] SIGTERM : arrêt propre…"
+    kill -TERM "$UVICORN" 2>/dev/null || true
+    wait "$UVICORN" 2>/dev/null || true
+    exit 0
+}
+trap arret_propre TERM INT
+
+wait "$UVICORN"
+exit $?

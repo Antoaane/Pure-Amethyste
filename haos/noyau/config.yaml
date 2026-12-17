@@ -31,9 +31,14 @@ options:
   MISTRAL_API_KEY: ""
   # routage : tag ollama réel tiré par l'add-on Ollama (qwen3:4b)
   model: "qwen3:4b"
-  keep_alive: "5m"
-  # add-on → add-on sur le réseau hassio : le slug de l'add-on Ollama
-  ollama_base_url: "http://ollama:11434/v1"
+  # -1 = jamais déchargé entre les requêtes, cohérent avec le
+  # OLLAMA_KEEP_ALIVE=-1 du serveur : une valeur courte court-circuiterait
+  # le -1 serveur et coûterait ~8 s de latence à chaque reprise
+  keep_alive: "-1"
+  # add-on → add-on sur le réseau hassio. REX NUC : le hostname interne
+  # d'un add-on local convertit les soulignés du slug en TIRETS —
+  # local-ollama, pas local_ollama ni ollama.
+  ollama_base_url: "http://local-ollama:11434/v1"
   # chemins : défauts du dépôt sous HAOS (image pour les règles, partage
   # /share pour les données) — surchargeables
   PA_POLITIQUE_REGLES: "/app/politique/regles"

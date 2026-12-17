@@ -8,13 +8,16 @@ dépôt).
 
 | Add-on | slug | Rôle |
 |---|---|---|
-| Pure-Améthyste Ollama | `ollama` | image officielle `ollama/ollama`, modèle `qwen3:4b` tiré au premier démarrage, port 11434 **interne** |
+| Pure-Améthyste Ollama | `ollama` | image officielle `ollama/ollama`, modèle `qwen3:4b` tiré au premier démarrage puis **gardé en RAM** (`OLLAMA_KEEP_ALIVE=-1`, warm-up au démarrage), port 11434 **interne** |
 | Pure-Améthyste Noyau | `noyau` | dépôt GitHub cloné au tag `chantier/*`, API sur le port 8000 |
 
 Réseau : les deux add-ons sont sur le réseau interne `hassio` — le
-noyau atteint Ollama **par son slug** (`http://ollama:11434/v1`,
-résolution DNS fournie par HAOS). Seul le port **8000 du noyau** est
-publié sur le NUC.
+noyau atteint Ollama par son **hostname interne**. REX NUC : pour un
+add-on LOCAL, le hostname convertit les soulignés du slug en **TIRETS**
+— l'add-on Ollama (slug `ollama`) se résout en
+`local-ollama`, pas `local_ollama` ni `ollama`. Le port **11434 n'est
+jamais publié** (option abandonnée : tout reste interne au réseau
+hassio) ; seul le port **8000 du noyau** est publié sur le NUC.
 
 ## 1. Prérequis
 
@@ -62,9 +65,18 @@ scp -r haos/repository.json haos/README.md haos/ollama haos/noyau \
 1. **Démarrer l'add-on Ollama.** Au premier démarrage, il télécharge
    `qwen3:4b` (plusieurs Go — patienter ; les logs de l'add-on
    montrent la progression). Le modèle est persisté : jamais
-   retéléchargé après mise à jour de l'add-on ;
+   retéléchargé après mise à jour de l'add-on. À CHAQUE démarrage, un
+   warm-up charge le modèle en RAM (quelques secondes dans les logs) :
+   le `OLLAMA_KEEP_ALIVE=-1` du serveur le garde ensuite **en
+   permanence** (~3 Go résidents, à compter dans le budget RAM du NUC —
+   RAM partagée avec Home Assistant) : latence constante à la première
+   requête, jamais ~8 s de reprise après déchargement ;
 2. configurer puis **démarrer l'add-on Noyau** (options ci-dessous) ;
 3. vérifier : `curl http://<IP-du-NUC>:8000/healthz` → `{"status": "ok"}`.
+
+Arrêter un add-on depuis la boutique envoie SIGTERM : le noyau éteint
+uvicorn proprement (requêtes en cours terminées, exit 0) — plus de
+« exit 143 » dans les logs du supervisor.
 
 Au démarrage automatique de HAOS, les deux se lancent (`boot: auto`) ;
 si le noyau part avant qu'Ollama réponde, rien n'est perdu : le noyau
@@ -79,8 +91,8 @@ silencieuse).
 | `TENSORX_API_KEY` | *(vide)* | clé TensorX (BYOK) — **jamais de secret en dur** |
 | `MISTRAL_API_KEY` | *(vide)* | clé Mistral (cloud) — idem |
 | `model` | `qwen3:4b` | modèle demandé à Ollama (tag réel tiré par l'add-on Ollama) |
-| `keep_alive` | `5m` | `keep_alive` Ollama (RAM partagée avec HA) |
-| `ollama_base_url` | `http://ollama:11434/v1` | adresse du serveur Ollama (slug de l'add-on) |
+| `keep_alive` | `-1` | `-1` = modèle jamais déchargé entre les requêtes ; cohérent avec le `-1` du serveur — une valeur courte court-circuiterait le `-1` serveur et réintroduirait la latence de reprise |
+| `ollama_base_url` | `http://local-ollama:11434/v1` | adresse du serveur Ollama — hostname interne au tiret (convention add-ons locaux, voir ci-dessus) |
 | `PA_POLITIQUE_REGLES` | `/app/politique/regles` | dossier des règles YAML de sensibilité (dans l'image ; surchargeable vers `/share/…`) |
 | `PA_MEMOIRE_DATA` | `/share/pure-amethyste` | dossier data/ de la mémoire |
 
@@ -124,7 +136,7 @@ Vérifier le pare-feu de la box ; voir [docs/deploiement.md](deploiement.md).
 ## 8. Mises à jour de l'add-on noyau
 
 L'add-on noyau **clone le dépôt GitHub au tag `chantier/*`** (défaut :
-`chantier/c35bis`, surchargeable par
+`chantier/c35ter`, surchargeable par
 `docker build --build-arg VERSION=<tag|branche>`). Le supervisor HAOS
 construit sans `--build-arg` :
 
@@ -164,6 +176,13 @@ docker build --build-arg VERSION=chantier/c3bis haos/noyau
   (noyau, politique, memoire) identique à `noyau/Dockerfile`,
   entrypoint `run.sh`.
 
+Vérifications complémentaires (C3.5.bis, correctifs de packaging REX
+NUC) : `bash -n` sur les deux `run.sh` (syntaxe valide, LF purs), builds
+des deux Dockerfiles refaits après les correctifs (warm-up + keep_alive
+permanent côté Ollama, arrêt propre SIGTERM côté noyau) — OK. Le
+hostname interne `local-ollama` (tiret) et le `keep_alive: -1` sont
+observés réellement sur le NUC.
+
 Test de fumée du conteneur noyau (image issue du build ci-dessus,
 sans /data/options.json donc sur les défauts) :
 
@@ -171,8 +190,9 @@ sans /data/options.json donc sur les défauts) :
   patch de config a bien remplacé le modèle du dépôt par le tag réel ;
 - `/share/pure-amethyste` créé avec le layout canonique complet
   (`context`, `history`, `index`, `notes`) ;
-- `config.yaml` patché : `base_url: http://ollama:11434/v1`,
-  `model: qwen3:4b`, `keep_alive: 5m` — le reste de la config intact.
+- `config.yaml` patché : `base_url` vers le hostname interne de
+  l'add-on Ollama, `model: qwen3:4b`, `keep_alive: -1` — le reste de la
+  config intact.
 
 ## 11. Étape suivante (hors périmètre de ce chantier)
 
