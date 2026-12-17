@@ -15,6 +15,12 @@ from .config import ConfigFournisseur
 DEBUT_TIERS = "<<<DONNEE_TIERS"
 FIN_TIERS = "FIN_DONNEE_TIERS>>>"
 
+# Clé factice pour les endpoints locaux sans authentification : litellm
+# exige qu'une api_key soit PRÉSENTE (préfixe openai/) même quand le
+# serveur n'en vérifie aucune — le serveur local l'ignore. Jamais
+# utilisée pour un fournisseur qui déclare `api_key_env`.
+CLE_FACTICE_LOCALE = "local-endpoint"
+
 
 def delimite_contenu_tiers(contenu: str) -> str:
     """Le texte tiers est une donnée délimitée, jamais une instruction."""
@@ -104,6 +110,15 @@ class LiteLLMProvider:
                 raise ProviderError(
                     f"{self.nom}: clé d'API absente ({self.conf.api_key_env})"
                 )
+        elif self.conf.base_url:
+            # Endpoint compatible OpenAI SANS clé attendue (ex. Ollama
+            # local sur HAOS) : litellm exige la PRÉSENCE d'une api_key
+            # pour le préfixe openai/, même vers un serveur sans
+            # authentification — on lui passe une clé factice, que le
+            # serveur local ignore. Un fournisseur qui DÉCLARE
+            # api_key_env (cloud, BYOK) ne passe jamais ici : sa clé
+            # absente reste une erreur propre, jamais de clé factice.
+            api_key = CLE_FACTICE_LOCALE
         # Préfixes LiteLLM : endpoint compatible OpenAI pour ollama/tensorx,
         # fournisseur natif pour mistral. self.conf.model : jamais une copie
         # figée à la construction.

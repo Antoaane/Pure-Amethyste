@@ -10,7 +10,14 @@ import pytest
 from mocks import creer_litellm_espion
 
 from noyau.config import ConfigFournisseur
-from noyau.providers import DEBUT_TIERS, FIN_TIERS, LiteLLMProvider, delimite_contenu_tiers
+from noyau.providers import (
+    CLE_FACTICE_LOCALE,
+    DEBUT_TIERS,
+    FIN_TIERS,
+    LiteLLMProvider,
+    ProviderError,
+    delimite_contenu_tiers,
+)
 
 
 async def collecter(provider, text, contexte):
@@ -63,6 +70,58 @@ async def test_cle_api_absente_leve_provider_error():
     provider = LiteLLMProvider(conf)
     with pytest.raises(Exception, match="clé d'API absente"):
         await provider.stream("bonjour", {}).__anext__()
+
+
+# --- Fix HAOS : endpoints locaux sans clé (litellm exige sa présence) ------
+
+
+@pytest.mark.asyncio
+async def test_endpoint_local_sans_cle_passe_une_cle_factice(monkeypatch):
+    """Ollama local (base_url, AUCUN api_key_env) : litellm refuse le
+    préfixe openai/ sans api_key, même vers un serveur sans
+    authentification — le provider lui passe la clé factice, que le
+    serveur local ignore (cas réel HAOS du NUC)."""
+    espion = creer_litellm_espion(("bonjour",))
+    monkeypatch.setitem(sys.modules, "litellm", espion)
+    conf = ConfigFournisseur(nom="ollama", base_url="http://ollama:11434/v1",
+                             model="qwen3:4b", keep_alive="5m")
+    provider = LiteLLMProvider(conf)
+    assert await collecter(provider, "bonjour", {}) == ["bonjour"]
+    appel = espion.appels[0]
+    assert appel["api_key"] == CLE_FACTICE_LOCALE
+    assert appel["api_base"] == "http://ollama:11434/v1"
+    assert appel["model"] == "openai/qwen3:4b"
+
+
+@pytest.mark.asyncio
+async def test_fournisseur_avec_cle_declaree_ne_recoit_jamais_la_factice(monkeypatch):
+    """Un fournisseur qui DÉCLARE api_key_env (cloud, BYOK) ne reçoit
+    JAMAIS la clé factice : variable absente = erreur propre, aucun
+    appel litellm n'est émis. Contrôle des fournisseurs cloud intact."""
+    espion = creer_litellm_espion()
+    monkeypatch.setitem(sys.modules, "litellm", espion)
+    monkeypatch.delenv("TENSORX_API_KEY", raising=False)
+    conf = ConfigFournisseur(nom="tensorx", base_url="http://tensorx.exemple/v1",
+                             model="qwen", api_key_env="TENSORX_API_KEY")
+    provider = LiteLLMProvider(conf)
+    with pytest.raises(ProviderError, match="clé d'API absente"):
+        await provider.stream("bonjour", {}).__anext__()
+    assert espion.appels == [], "aucun appel ne doit partir sans la vraie clé"
+
+
+@pytest.mark.asyncio
+async def test_mistral_natif_sans_cle_erreur_propre(monkeypatch):
+    """Fournisseur natif (sans base_url) : pas de clé factice non plus —
+    la clé déclarée absente reste une erreur propre."""
+    espion = creer_litellm_espion()
+    monkeypatch.setitem(sys.modules, "litellm", espion)
+    monkeypatch.delenv("MISTRAL_API_KEY", raising=False)
+    conf = ConfigFournisseur(nom="mistral", model="mistral-small-latest",
+                             api_key_env="MISTRAL_API_KEY")
+    provider = LiteLLMProvider(conf)
+    with pytest.raises(ProviderError, match="clé d'API absente"):
+        await provider.stream("bonjour", {}).__anext__()
+    assert espion.appels == []
 
 
 # --- Spec n°3 : contenu tiers délimité dans les messages -------------------

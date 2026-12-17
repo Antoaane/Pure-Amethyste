@@ -10,7 +10,7 @@
 #     docker build --build-arg VERSION=chantier/c3bis haos/noyau
 # - prérequis : le tag doit exister sur origin (fusionner le chantier
 #   et poser son tag AVANT d'installer cet add-on).
-ARG VERSION=chantier/c35
+ARG VERSION=chantier/c35bis
 
 FROM alpine/git:latest AS source
 ARG VERSION
